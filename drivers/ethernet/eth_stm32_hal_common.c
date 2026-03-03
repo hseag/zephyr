@@ -273,6 +273,30 @@ void eth_stm32_mcast_filter(const struct device *dev, const struct ethernet_filt
 
 #endif /* CONFIG_ETH_STM32_MULTICAST_FILTER */
 
+static void eth_stm32_t1s_plca_maccr_quirk(const struct device *dev)
+{
+#if DT_NODE_HAS_COMPAT(DT_INST_PHANDLE(0, phy_handle), microchip_t1s_phy) && \
+       DT_NODE_HAS_PROP(DT_INST_PHANDLE(0, phy_handle), plca_enable) && \
+       defined(ETH_MACCR_FES) && defined(ETH_MACCR_DM) && defined(ETH_MACCR_CSD) && \
+       defined(ETH_MACCR_RD) && defined(ETH_MACCR_DC)
+       struct eth_stm32_hal_dev_data *dev_data = dev->data;
+       ETH_HandleTypeDef *heth = &dev_data->heth;
+       uint32_t maccr = heth->Instance->MACCR;
+
+       /* 10M, half-duplex on wire, with CSMA/CD behavior constrained for PLCA. */
+       maccr &= ~ETH_MACCR_FES;
+       maccr &= ~ETH_MACCR_DM;
+       maccr |= ETH_MACCR_CSD;
+       maccr |= ETH_MACCR_RD;
+       maccr &= ~ETH_MACCR_DC;
+
+       heth->Instance->MACCR = maccr;
+       LOG_DBG("MACCR after T1S PLCA quirk: 0x%08x", heth->Instance->MACCR);
+#else
+       ARG_UNUSED(dev);
+#endif
+}
+
 static void phy_link_state_changed(const struct device *phy_dev, struct phy_link_state *state,
 				   void *user_data)
 {
@@ -288,6 +312,7 @@ static void phy_link_state_changed(const struct device *phy_dev, struct phy_link
 	if (state->is_up) {
 		eth_stm32_set_mac_config(dev, state);
 		eth_stm32_hal_start(dev);
+		eth_stm32_t1s_plca_maccr_quirk(dev);
 		net_eth_carrier_on(dev_data->iface);
 	} else {
 		net_eth_carrier_off(dev_data->iface);
